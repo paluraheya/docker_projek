@@ -1,0 +1,93 @@
+version: '3.8'
+
+services:
+  api-gateway:
+    image: nginx:alpine
+    container_name: api-gateway
+    ports:
+      - "8081:80"                                # Optional: Custom Public Port 
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - auth-service                             # Mandatory: Service Linking
+    networks:
+      - microservices-network
+
+  auth-service:
+    build: ./auth-service
+    container_name: auth-service
+    depends_on:
+      - auth-db
+    networks:
+      - microservices-network
+    ports:
+      - "3001:3001"
+    environment:
+      - NODE_ENV=development
+      - PORT=3001
+      - MONGO_URI=mongodb://auth-db:27017/auth
+      - JWT_SECRET=854e47dd0216ed7f9275d51a6cd62b1c # Mandatory: Secure JWT Secret
+    volumes:
+      - ./auth-service:/app
+      - /app/node_modules
+    deploy:
+      resources:                                 # Optional: Resource Management
+        limits:
+          cpus: '0.5'                            # Optional: CPU Limit
+          memory: 512M                           # Optional: RAM Limit
+
+  auth-db:
+    image: mongo:6.0
+    container_name: auth-db
+    restart: always                              # Optional: Auto-restart/Healing
+    networks:
+      - microservices-network
+    volumes:
+      - auth-data:/data/db                       # Mandatory: Data Persistence
+    ports:
+      - "27017:27017"
+
+  acad-service:
+    build: ./acad-service
+    container_name: acad-service
+    ports:
+      - "3002:3002"                              # Config: Port Sync with Nginx
+    networks:
+      - microservices-network
+    depends_on:
+      - acad-db
+    volumes:
+      - ./acad-service:/app
+    environment:                                 # Mandatory: DB Configuration
+      - DB_HOST=acad-db
+      - DB_USER=root
+      - DB_PASSWORD=root
+      - DB_NAME=db_kelas
+      - DB_PORT=5432
+    command: uvicorn main:app --host 0.0.0.0 --port 3002 --reload
+
+
+  acad-db:
+    image: postgres:15-alpine
+    container_name: acad-db
+    networks:
+      - microservices-network
+    environment:
+      - POSTGRES_USER=root
+      - POSTGRES_PASSWORD=root
+      - POSTGRES_DB=db_kelas
+    volumes:
+      - ./acad-service/db_kelas.sql:/docker-entrypoint-initdb.d/init.sql # Mandatory: Auto-seed SQL
+      - acad-data:/var/lib/postgresql/data
+
+networks:
+  microservices-network:
+    driver: bridge
+    name: group-2-network                       # Mandatory: Custom Network Name
+    ipam:
+      config:
+        - subnet: 172.16.0.0/28                  # Optional: Custom IP Subnet
+
+volumes:
+  auth-data:
+  acad-data:
